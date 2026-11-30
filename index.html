@@ -165,7 +165,7 @@ const menus=[
 [["Завтрак","Бутерброд с сыром, яйцо и фрукт","Овсянка с ягодами"],["Обед","Суп с фасолью и хлебом","Курица, булгур и овощи"],["Перекус","Орехи и фрукт","Йогурт или сыр"],["Ужин","Домашняя шаурма с курицей и овощами","Паста с тунцом и томатами"]]
 ];
 const KEY="forma_personal_v2";let db={};try{db=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}
-const $=id=>document.getElementById(id);let day=1;
+const $=id=>document.getElementById(id);const gate=$("authGate");let day=1;
 let cloudClient=null, currentUser=null, cloudSaveTimer=null, cloudReady=false;
 const SUPABASE_URL="https://tdcbdbanjdwjykozuydt.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_0X26eS-Fo4BsyslQxOjCRA_ksOGfZhp";
