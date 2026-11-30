@@ -38,9 +38,34 @@ footer{text-align:center;color:#71806c;font-size:10px;letter-spacing:.2em;margin
 .backup-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
 @media(max-width:600px){.study-nav-note{width:100%;margin-left:0}.study-tab{flex:1}}
 
+
+/* Облачный вход FORMA */
+.auth-gate{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(8,12,8,.96);backdrop-filter:blur(12px)}
+.auth-card{width:min(440px,100%);padding:26px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(145deg,#1d261d,#171e17);box-shadow:0 20px 70px #0009}
+.auth-card h2{font:30px Georgia,serif;margin:0 0 8px;color:var(--sage)}
+.auth-card p{color:var(--muted);font-size:13px}
+.auth-card label{display:block;color:var(--muted);font-size:12px;margin:14px 0 6px}
+.auth-card input{width:100%}.auth-card button{width:100%;margin-top:16px}
+.auth-status{min-height:22px;margin-top:12px;color:var(--gold);font-size:12px;overflow-wrap:anywhere}
+.account-chip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 16px;color:var(--muted);font-size:12px}
+.account-chip button{padding:6px 10px;font-size:11px}
 </style></head>
-<body><main class="wrap">
+<body><div id="authGate" class="auth-gate">
+  <form id="loginForm" class="auth-card">
+    <div class="logo">F<span>O</span>RMA / 30</div>
+    <h2>Вход в FORMA</h2>
+    <p>Войди в свой аккаунт, чтобы открыть трекер и синхронизировать личный прогресс.</p>
+    <label for="loginEmail">Электронная почта</label>
+    <input id="loginEmail" type="email" autocomplete="username" required placeholder="name@example.com">
+    <label for="loginPassword">Пароль</label>
+    <input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Пароль аккаунта">
+    <button class="primary" type="submit" id="loginButton">Войти</button>
+    <div id="authStatus" class="auth-status" role="status">Проверяем подключение…</div>
+  </form>
+</div>
+<main class="wrap">
 <div id="homeTop" class="nav"><div class="logo">F<span>O</span>RMA / 30</div><div class="navright" id="dateNow">PERSONAL DEVELOPMENT SYSTEM</div></div>
+<div class="account-chip"><span id="accountEmail">Облачный аккаунт</span><span id="syncStatus">Ожидание входа</span><button type="button" class="ghost" id="logoutButton">Выйти</button></div>
 <div class="study-nav" aria-label="Разделы ЕГЭ">
   <button class="study-tab active" data-target="homeTop">Мой трекер</button>
   <button class="study-tab" data-target="egeHistory">ЕГЭ · История</button>
@@ -124,6 +149,7 @@ footer{text-align:center;color:#71806c;font-size:10px;letter-spacing:.2em;margin
 <p class="tiny source" style="margin-top:16px">Питание основано на рекомендациях для подростков: <a href="https://www.nutrition.org.uk/nutrition-for/teenagers/" target="_blank" rel="noopener">British Nutrition Foundation</a> · <a href="https://www.niddk.nih.gov/health-information/weight-management/take-charge-health-guide-teenagers" target="_blank" rel="noopener">NIDDK — Teen Health</a> · <a href="https://www.nhs.uk/live-well/eat-well/how-to-eat-a-balanced-diet/eating-a-balanced-diet/" target="_blank" rel="noopener">NHS</a>.</p>
 </section></div>
 <footer>FORMA · CONSISTENCY OVER PERFECTION</footer></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const BASE=[["Полноценно поел в течение дня","Питание"],["Добавил в рацион фрукты или овощи","Питание"],["Пил воду в течение дня","Забота о себе"],["Выделил время на отдых","Восстановление"],["Был активен по самочувствию","Движение"],["Уход за кожей и зубами","Уход"]];
 const workouts={
@@ -140,8 +166,51 @@ const menus=[
 ];
 const KEY="forma_personal_v2";let db={};try{db=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}
 const $=id=>document.getElementById(id);let day=1;
+let cloudClient=null, currentUser=null, cloudSaveTimer=null, cloudReady=false;
+const SUPABASE_URL="https://tdcbdbanjdwjykozuydt.supabase.co/rest/v1/";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_0X26eS-Fo4BsyslQxOjCRA_ksOGfZhp";
+function setAuthStatus(message){const el=$("authStatus");if(el)el.textContent=message}
+function setSyncStatus(message){const el=$("syncStatus");if(el)el.textContent=message}
 function ddata(){if(!db.days)db.days={};if(!db.days[day])db.days[day]={checks:{},custom:[]};return db.days[day]}
-function save(){localStorage.setItem(KEY,JSON.stringify(db))}
+function save(){
+ localStorage.setItem(KEY,JSON.stringify(db));
+ if(!currentUser||!cloudReady||!cloudClient)return;
+ clearTimeout(cloudSaveTimer);setSyncStatus("Изменения сохранены локально · синхронизация…");
+ cloudSaveTimer=setTimeout(async()=>{
+  try{const {error}=await cloudClient.from("tracker_state").upsert({user_id:currentUser.id,state:db,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+   if(error)throw error;setSyncStatus("Синхронизировано с облаком");
+  }catch(err){console.error("FORMA cloud save:",err);setSyncStatus("Не удалось синхронизировать · данные пока сохранены в этом браузере")}
+ },700);
+}
+async function startCloud(){
+ const gate=$("authGate");
+ if(!window.supabase||SUPABASE_URL.includes("PASTE_")||SUPABASE_PUBLISHABLE_KEY.includes("PASTE_")){
+  setAuthStatus("Нужно добавить Project URL и Publishable key в настройки файла. Пока сайт не подключён.");return;
+ }
+ cloudClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+ const {data:{session},error}=await cloudClient.auth.getSession();
+ if(error){setAuthStatus("Не удалось проверить вход: "+error.message);return}
+ if(session){await openUserSession(session.user);return}
+ setAuthStatus("Войди с помощью выданного тебе аккаунта.");
+}
+async function openUserSession(user){
+ currentUser=user;$("accountEmail").textContent=user.email||"Аккаунт FORMA";setSyncStatus("Загружаем прогресс…");
+ // Сохраняем локальную копию до первого облачного переноса.
+ const localRaw=localStorage.getItem(KEY);
+ if(localRaw&&!localStorage.getItem(KEY+"_before_cloud"))localStorage.setItem(KEY+"_before_cloud",localRaw);
+ try{
+  const {data,error}=await cloudClient.from("tracker_state").select("state").eq("user_id",user.id).maybeSingle();
+  if(error)throw error;
+  if(data&&data.state&&typeof data.state==="object"){
+   db=data.state;localStorage.setItem(KEY,JSON.stringify(db));setSyncStatus("Облачный прогресс загружен");
+  }else{
+   const {error:insertError}=await cloudClient.from("tracker_state").upsert({user_id:user.id,state:db,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+   if(insertError)throw insertError;setSyncStatus("Старый прогресс перенесён в облако");
+  }
+  cloudReady=true;gate.classList.add("hide");render();renderDaily("history");renderDaily("society");
+ }catch(err){console.error("FORMA cloud load:",err);currentUser=null;cloudReady=false;setSyncStatus("Ошибка подключения");setAuthStatus("Не удалось загрузить прогресс: "+err.message)}
+}
+
 function plan(){let w=(day-1)%7;return w===0||w===4?(day%14===5?"B":"A"):w===2?"B":w===6?"rest":"walk"}
 function drawTasks(){let d=ddata(),all=[...BASE.map((x,i)=>({id:"b"+i,name:x[0],sub:x[1]})),...d.custom];$("tasks").innerHTML="";
 all.forEach(t=>{let l=document.createElement("label");l.className="task"+(d.checks[t.id]?" done":"");let c=document.createElement("input");c.type="checkbox";c.checked=!!d.checks[t.id];c.onchange=()=>{d.checks[t.id]=c.checked;save();render()};let s=document.createElement("span");s.textContent=t.name;let sm=document.createElement("small");sm.textContent=t.sub||"Моя задача";s.appendChild(sm);l.append(c,s);if(t.custom){let b=document.createElement("button");b.className="danger";b.type="button";b.textContent="×";b.onclick=()=>{d.custom=d.custom.filter(x=>x.id!==t.id);delete d.checks[t.id];save();render()};l.appendChild(b)}$("tasks").appendChild(l)});
@@ -268,4 +337,16 @@ renderDaily("history");renderDaily("society");showView("homeTop");
 
 $("dateNow").textContent=new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",year:"numeric"}).format(new Date()).toUpperCase();
 render();
+
+// Авторизация: регистрация отключена в интерфейсе; аккаунты создаются владельцем проекта.
+$("loginForm").addEventListener("submit",async e=>{
+ e.preventDefault();if(!cloudClient){await startCloud();if(!cloudClient)return}
+ const email=$("loginEmail").value.trim(),password=$("loginPassword").value;
+ $("loginButton").disabled=true;setAuthStatus("Выполняем вход…");
+ try{const {data,error}=await cloudClient.auth.signInWithPassword({email,password});if(error)throw error;await openUserSession(data.user)}
+ catch(err){setAuthStatus("Не удалось войти: проверь почту и пароль. "+err.message)}
+ finally{$("loginButton").disabled=false}
+});
+$("logoutButton").addEventListener("click",async()=>{if(!cloudClient)return;await cloudClient.auth.signOut();currentUser=null;cloudReady=false;$("authGate").classList.remove("hide");$("accountEmail").textContent="Облачный аккаунт";setSyncStatus("Вход не выполнен");setAuthStatus("Войди с помощью своего аккаунта.")});
+startCloud();
 </script></body></html>
