@@ -167,7 +167,7 @@ const menus=[
 const KEY="forma_personal_v2";let db={};try{db=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}
 const $=id=>document.getElementById(id);let day=1;
 let cloudClient=null, currentUser=null, cloudSaveTimer=null, cloudReady=false;
-const SUPABASE_URL="https://tdcbdbanjdwjykozuydt.supabase.co/rest/v1/";
+const SUPABASE_URL="https://tdcbdbanjdwjykozuydt.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_0X26eS-Fo4BsyslQxOjCRA_ksOGfZhp";
 function setAuthStatus(message){const el=$("authStatus");if(el)el.textContent=message}
 function setSyncStatus(message){const el=$("syncStatus");if(el)el.textContent=message}
